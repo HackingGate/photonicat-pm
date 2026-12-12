@@ -1,3 +1,13 @@
+photonicat-pm (1.1.1-1) unstable; urgency=medium
+
+  * Build on Linux 7.2 and later. Linux 7.2 renames the device_node form
+    of devm_thermal_of_cooling_device_register() to
+    devm_thermal_of_child_cooling_device_register().
+  * Ship the RTC registration fix listed under 1.1.0. The v1.1.0 tag
+    predates it.
+
+ -- HackingGate <i@hackinggate.com>  Sat, 12 Dec 2026 21:43:05 +0900
+
 photonicat-pm (1.1.0-1) unstable; urgency=medium
 
   * Make the response to a PMU power button press configurable. The new
