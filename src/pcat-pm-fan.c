@@ -78,8 +78,13 @@ int pcat_pm_fan_probe(struct pcat_pm_data *pm_data)
 		return -ENODEV;
 	}
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
+	cdev = devm_thermal_of_child_cooling_device_register(dev, fan_node,
+		"pcat-pm-fan", pm_data, &pcat_pm_fan_cooling_ops);
+#else
 	cdev = devm_thermal_of_cooling_device_register(dev, fan_node,
 		"pcat-pm-fan", pm_data, &pcat_pm_fan_cooling_ops);
+#endif
 	of_node_put(fan_node);
 
 	if (IS_ERR(cdev))
