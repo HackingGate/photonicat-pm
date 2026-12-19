@@ -254,6 +254,50 @@ int pcat_pm_uart_write_data_frame(struct pcat_pm_data *pm_data,
 	return ret;
 }
 
+/* The PMU sends a movement report for few of the movements its own
+ * accelerometer samples show, so the driver also compares each sample with
+ * the one before it.
+ */
+static unsigned int pcat_pm_movement_accel_threshold = 1000;
+module_param_named(movement_accel_threshold, pcat_pm_movement_accel_threshold,
+	uint, 0644);
+MODULE_PARM_DESC(movement_accel_threshold,
+	"Change on any accelerometer axis between two status reports that raises movement_trigger, in raw PMU units (0 = only the PMU's own movement reports)");
+
+/**
+ * pcat_pm_accel_moved - Compare an accelerometer sample with the previous one
+ * @pm_data: Driver data, still holding the previous sample
+ * @gs_x: New X-axis value
+ * @gs_y: New Y-axis value
+ * @gs_z: New Z-axis value
+ * @gs_ready: New sample is valid
+ *
+ * Must be called with pcat_pm_data.mutex held.
+ *
+ * Return: true if any axis changed by at least the threshold
+ */
+static bool pcat_pm_accel_moved(struct pcat_pm_data *pm_data,
+	int gs_x, int gs_y, int gs_z, bool gs_ready)
+{
+	unsigned int threshold = READ_ONCE(pcat_pm_movement_accel_threshold);
+	u64 delta;
+
+	if (!threshold || !gs_ready || !pm_data->gs_ready)
+		return false;
+
+	delta = max3(abs((s64)gs_x - pm_data->gs_x),
+		abs((s64)gs_y - pm_data->gs_y),
+		abs((s64)gs_z - pm_data->gs_z));
+	if (delta < threshold)
+		return false;
+
+	dev_dbg(&pm_data->serdev->dev,
+		"Accelerometer changed by %llu, threshold %u.\n",
+		delta, threshold);
+
+	return true;
+}
+
 /**
  * pcat_pm_status_report_parse - Parse PMU status report payload
  * @pm_data: Driver data
@@ -274,6 +318,7 @@ static void pcat_pm_status_report_parse(struct pcat_pm_data *pm_data,
 	bool on_battery, on_charger;
 	bool prev_on_battery, prev_on_charger;
 	bool notify_power_supply = false;
+	bool moved;
 	int soc = 0;
 	int gs_x = 0, gs_y = 0, gs_z = 0;
 	bool gs_ready = false;
@@ -367,6 +412,7 @@ static void pcat_pm_status_report_parse(struct pcat_pm_data *pm_data,
 	pm_data->rtc_wday = rtc_time.tm_wday;
 	pcat_pm_rtc_probe_update_locked(pm_data, &rtc_time);
 	pm_data->board_temp = temp;
+	moved = pcat_pm_accel_moved(pm_data, gs_x, gs_y, gs_z, gs_ready);
 	pm_data->gs_x = gs_x;
 	pm_data->gs_y = gs_y;
 	pm_data->gs_z = gs_z;
@@ -379,6 +425,9 @@ static void pcat_pm_status_report_parse(struct pcat_pm_data *pm_data,
 		notify_power_supply = true;
 	}
 	mutex_unlock(&pm_data->mutex);
+
+	if (moved)
+		pcat_pm_movement_report(pm_data);
 
 	if (notify_power_supply) {
 		if (!IS_ERR_OR_NULL(pm_data->battery_psy))

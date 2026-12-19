@@ -10,7 +10,7 @@
 
 #include "photonicat-pm.h"
 
-/* How long movement_trigger stays high after the PMU's last movement report */
+/* How long movement_trigger stays high after the last detected movement */
 #define PCAT_PM_MOVEMENT_HOLD_NS	(5 * NSEC_PER_SEC)
 
 /* Both edges of movement_trigger wake poll(2) waiters. Called with
@@ -26,7 +26,7 @@ static void pcat_pm_movement_notify_locked(struct pcat_pm_data *pm_data)
  * pcat_pm_movement_clear_work - End the movement_trigger pulse
  * @work: Delayed work structure
  *
- * Runs one hold time after a movement report. A report that arrived while
+ * Runs one hold time after a detected movement. One that arrived while
  * this was waiting for the mutex moves the deadline instead.
  */
 static void pcat_pm_movement_clear_work(struct work_struct *work)
