@@ -30,9 +30,14 @@ jobs:
         cache-from: type=gha
         cache-to: type=gha,mode=max
 
+    # run, not up --exit-code-from: that aborts verify-dkms when deb exits
     - name: Run Build and Test via Docker Compose
       run: |
-        docker compose up --abort-on-container-exit --exit-code-from lint
+        docker compose run --rm lint
+
+    - name: Show Docker Compose logs
+      if: failure()
+      run: docker compose logs --no-color
 
     - name: Fix permissions for generated artifacts
       run: sudo chown -R $USER:$USER build/

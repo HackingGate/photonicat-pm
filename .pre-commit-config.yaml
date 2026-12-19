@@ -40,10 +40,12 @@ repos:
         files: '\.md$'
       # Builds the package in Docker, installs it under DKMS and runs lintian:
       # the same compose run the workflow does, and minutes rather than
-      # seconds, so it waits for the push.
+      # seconds, so it waits for the push. `run` starts deb and verify-dkms
+      # through depends_on and fails if either does; `up --exit-code-from`
+      # aborts verify-dkms as soon as deb exits and then hangs.
       - id: lintian-docker
         name: lintian (docker)
-        entry: docker compose up --build --exit-code-from lint
+        entry: docker compose run --rm --build lint
         language: system
         pass_filenames: false
         stages: [pre-push, manual]
