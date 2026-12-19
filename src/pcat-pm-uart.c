@@ -156,13 +156,14 @@ static void pcat_pm_record_rtc_ack(struct pcat_pm_data *pm_data, bool *ack_seen,
 }
 
 /**
- * pcat_pm_uart_write_data - Send a command packet to PMU
+ * pcat_pm_uart_write_data_frame - Send a command packet to PMU
  * @pm_data: Driver data
  * @command: Command type (PCatPMCommandType)
  * @extra_data: Optional payload (NULL if none)
  * @extra_data_len: Payload length (max 512 bytes)
  * @need_ack: Request acknowledgment from PMU
  * @timeout: Write timeout in jiffies (0 for non-blocking)
+ * @frame_num: Optional output for the frame number assigned to the packet
  *
  * Constructs a framed packet with CRC and sends via serial.
  *
