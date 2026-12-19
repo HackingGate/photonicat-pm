@@ -339,6 +339,11 @@ static void pcat_pm_status_report_parse(struct pcat_pm_data *pm_data,
 		gs_ready = (data[47] != 0);
 		fan_rpm = data[48] | ((u32)data[49] << 8) |
 			((u32)data[50] << 16) | ((u32)data[51] << 24);
+
+		/* Nothing else shows the accelerometer samples. */
+		dev_dbg(&pm_data->serdev->dev,
+			"PMU accel x=%d y=%d z=%d ready=%d\n",
+			gs_x, gs_y, gs_z, gs_ready);
 	}
 
 	mutex_lock(&pm_data->mutex);

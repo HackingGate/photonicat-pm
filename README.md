@@ -629,6 +629,10 @@ echo 'file pcat-pm-uart.c -p' > /sys/kernel/debug/dynamic_debug/control
 dmesg | grep "PMU cmd="
 ```
 
+The same switch logs the accelerometer sample from each status report, about one
+a second, as `PMU accel x=... y=... z=... ready=...`. The values are the PMU's
+raw numbers, and `ready=0` means the PMU marked the sample invalid.
+
 ### Build Time
 
 Add `-DDEBUG` to the module CFLAGS to enable all `dev_dbg` messages
