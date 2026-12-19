@@ -73,7 +73,7 @@ alarm programming failing; that firmware is listed in the wiki.
 | `/sys/kernel/photonicat-pm/net_status_led_on_time` | Network status LED on time in milliseconds (read-write, 0–65535). |
 | `/sys/kernel/photonicat-pm/net_status_led_off_time` | Network status LED off time in milliseconds (read-write, 0–65535). |
 | `/sys/kernel/photonicat-pm/net_status_led_repeat` | Network status LED repeat count (read-write, 0–65535). 0 = infinite. |
-| `/sys/kernel/photonicat-pm/movement_trigger` | Movement reported by the PMU (read-only). Reads 1 from a PMU movement report until 5 seconds after the last one, 0 otherwise. Supports `poll(2)`; see [Movement Trigger](#movement-trigger). |
+| `/sys/kernel/photonicat-pm/movement_trigger` | Movement of the device (read-only). Reads 1 from a detected movement until about 5 seconds after the last one, 0 otherwise. Supports `poll(2)`; see [Movement Trigger](#movement-trigger). |
 
 `status_led` and `beeper` reads report the state from the PMU's last
 `STATUS_LED_BEEPER_V2_SET_ACK`, not the value last written. A read issued
@@ -505,14 +505,41 @@ cat /proc/driver/rtc
 
 ### Movement Trigger
 
-The PMU sends the host a movement report (command `0x95`) when it decides the
-device has moved. `movement_trigger` turns 1 when a report arrives and back to 0
-five seconds after the last report, so continued movement gives one long pulse
-rather than several.
+`movement_trigger` turns 1 when the driver detects a movement and back to 0
+about five seconds after the last one, so continued movement gives one long
+pulse rather than several. The clear runs from a kernel timer and can be a
+fraction of a second late; one pulse on a Photonicat 2 measured 5.16 s.
 
 ```bash
 cat /sys/kernel/photonicat-pm/movement_trigger
 ```
+
+A movement is either of:
+
+- a movement report from the PMU (command `0x95`), sent when the PMU firmware
+  decides the device has moved;
+- a change of at least `movement_accel_threshold` on any axis between the
+  accelerometer samples of two consecutive status reports, which arrive about
+  once a second.
+
+The second exists because the PMU reports few movements. On firmware
+`RA2E1260702000` it sent no report while consecutive samples differed by more
+than 20000 raw units; at rest they differed by at most 240 over four minutes,
+measured on the charger with the fan stopped.
+
+`movement_accel_threshold` is a module parameter in the PMU's raw accelerometer
+units, 1000 by default. It can be changed while the driver is loaded, and 0
+leaves only the PMU's reports:
+
+```bash
+cat /sys/module/photonicat_pm/parameters/movement_accel_threshold
+echo 2000 > /sys/module/photonicat_pm/parameters/movement_accel_threshold
+```
+
+With one sample a second, a jolt that starts and ends between two samples can
+go unseen. A sample is compared only with one from the last three seconds, so
+the first status report after a gap in the reports or a resume from suspend
+raises nothing, however far the device moved meanwhile.
 
 Both edges wake `poll(2)`, so a consumer does not have to sample the file:
 
@@ -525,12 +552,9 @@ value once a second, so the rising edge can trail the report by up to a second
 and the pulse lasts between 4 and 6 seconds. A consumer that must also run on
 those versions needs a `poll()` timeout and a re-read, or plain sampling.
 
-The decision to report is made in the PMU firmware; the driver has no threshold
-or sensitivity setting and what the firmware requires before it reports is not
-documented. On firmware `RA2E1260702000`, shaking the device where it sits for a
-few seconds produces a report. Whether a shorter movement, such as a shake of
-about one second, is enough has not been established. The accelerometer values
-the PMU includes in each status report are not exported.
+What the PMU firmware requires before it sends its own report is not
+documented, and the driver cannot change it. The accelerometer samples are not
+exported, but they can be logged; see [Debug Logging](#debug-logging).
 
 ### Network Status LED
 
@@ -628,6 +652,10 @@ echo 'file pcat-pm-uart.c -p' > /sys/kernel/debug/dynamic_debug/control
 # View logs
 dmesg | grep "PMU cmd="
 ```
+
+The same switch logs the accelerometer sample from each status report, about one
+a second, as `PMU accel x=... y=... z=... ready=...`. The values are the PMU's
+raw numbers, and `ready=0` means the PMU marked the sample invalid.
 
 ### Build Time
 

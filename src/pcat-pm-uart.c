@@ -254,6 +254,61 @@ int pcat_pm_uart_write_data_frame(struct pcat_pm_data *pm_data,
 	return ret;
 }
 
+/* The PMU sends a movement report for few of the movements its own
+ * accelerometer samples show, so the driver also compares each sample with
+ * the one before it.
+ */
+static unsigned int pcat_pm_movement_accel_threshold = 1000;
+module_param_named(movement_accel_threshold, pcat_pm_movement_accel_threshold,
+	uint, 0644);
+MODULE_PARM_DESC(movement_accel_threshold,
+	"Change on any accelerometer axis between two status reports that raises movement_trigger, in raw PMU units (0 = only the PMU's own movement reports)");
+
+/* Status reports arrive about once a second. A previous sample older than
+ * this is from before a gap in the reports or a suspend, and the change
+ * since then says nothing about the last second.
+ */
+#define PCAT_PM_ACCEL_SAMPLE_MAX_AGE_NS	(3 * NSEC_PER_SEC)
+
+/**
+ * pcat_pm_accel_moved - Compare an accelerometer sample with the previous one
+ * @pm_data: Driver data, still holding the previous sample
+ * @gs_x: New X-axis value
+ * @gs_y: New Y-axis value
+ * @gs_z: New Z-axis value
+ * @gs_ready: New sample is valid
+ * @age: Time since the previous sample (ns)
+ *
+ * Must be called with pcat_pm_data.mutex held.
+ *
+ * Return: true if any axis changed by at least the threshold since a
+ * previous sample no older than PCAT_PM_ACCEL_SAMPLE_MAX_AGE_NS
+ */
+static bool pcat_pm_accel_moved(struct pcat_pm_data *pm_data,
+	int gs_x, int gs_y, int gs_z, bool gs_ready, u64 age)
+{
+	unsigned int threshold = READ_ONCE(pcat_pm_movement_accel_threshold);
+	u64 delta;
+
+	if (!threshold || !gs_ready || !pm_data->gs_ready)
+		return false;
+
+	if (age > PCAT_PM_ACCEL_SAMPLE_MAX_AGE_NS)
+		return false;
+
+	delta = max3(abs((s64)gs_x - pm_data->gs_x),
+		abs((s64)gs_y - pm_data->gs_y),
+		abs((s64)gs_z - pm_data->gs_z));
+	if (delta < threshold)
+		return false;
+
+	dev_dbg(&pm_data->serdev->dev,
+		"Accelerometer changed by %llu, threshold %u.\n",
+		delta, threshold);
+
+	return true;
+}
+
 /**
  * pcat_pm_status_report_parse - Parse PMU status report payload
  * @pm_data: Driver data
@@ -274,6 +329,8 @@ static void pcat_pm_status_report_parse(struct pcat_pm_data *pm_data,
 	bool on_battery, on_charger;
 	bool prev_on_battery, prev_on_charger;
 	bool notify_power_supply = false;
+	bool moved;
+	u64 now, prev_report;
 	int soc = 0;
 	int gs_x = 0, gs_y = 0, gs_z = 0;
 	bool gs_ready = false;
@@ -339,12 +396,19 @@ static void pcat_pm_status_report_parse(struct pcat_pm_data *pm_data,
 		gs_ready = (data[47] != 0);
 		fan_rpm = data[48] | ((u32)data[49] << 8) |
 			((u32)data[50] << 16) | ((u32)data[51] << 24);
+
+		/* Nothing else shows the accelerometer samples. */
+		dev_dbg(&pm_data->serdev->dev,
+			"PMU accel x=%d y=%d z=%d ready=%d\n",
+			gs_x, gs_y, gs_z, gs_ready);
 	}
 
 	mutex_lock(&pm_data->mutex);
 	prev_on_battery = pm_data->on_battery;
 	prev_on_charger = pm_data->on_charger;
-	pm_data->status_report_timestamp = ktime_get_boottime_ns();
+	now = ktime_get_boottime_ns();
+	prev_report = pm_data->status_report_timestamp;
+	pm_data->status_report_timestamp = now;
 	pm_data->battery_voltage_now = battery_voltage * 1000;
 	pm_data->charger_voltage_now = charger_voltage * 1000;
 	pm_data->battery_current_now = -battery_current * 1000;
@@ -362,6 +426,8 @@ static void pcat_pm_status_report_parse(struct pcat_pm_data *pm_data,
 	pm_data->rtc_wday = rtc_time.tm_wday;
 	pcat_pm_rtc_probe_update_locked(pm_data, &rtc_time);
 	pm_data->board_temp = temp;
+	moved = pcat_pm_accel_moved(pm_data, gs_x, gs_y, gs_z, gs_ready,
+		now - prev_report);
 	pm_data->gs_x = gs_x;
 	pm_data->gs_y = gs_y;
 	pm_data->gs_z = gs_z;
@@ -374,6 +440,9 @@ static void pcat_pm_status_report_parse(struct pcat_pm_data *pm_data,
 		notify_power_supply = true;
 	}
 	mutex_unlock(&pm_data->mutex);
+
+	if (moved)
+		pcat_pm_movement_report(pm_data);
 
 	if (notify_power_supply) {
 		if (!IS_ERR_OR_NULL(pm_data->battery_psy))

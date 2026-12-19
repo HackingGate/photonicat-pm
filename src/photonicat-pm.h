@@ -360,8 +360,8 @@ struct pcat_pm_fw_caps {
  *	may be queued
  * @fan_ctrl_speed: Fan control setting (0-100%)
  * @fan_managed: True once the driver has explicitly set fan speed
- * @movement_timestamp: Boot time of the PMU's last movement report (ns)
- * @movement_activated: A movement report arrived within the hold time; the
+ * @movement_timestamp: Boot time of the last detected movement (ns)
+ * @movement_activated: A movement was detected within the hold time; the
  *	value of the movement_trigger attribute
  * @movement_clear_work: Clears @movement_activated once the hold time has
  *	passed with no further report
@@ -853,9 +853,11 @@ void pcat_pm_ctl_cmd_exec(struct pcat_pm_data *pm_data,
 int pcat_pm_sysfs_init(struct pcat_pm_data *pm_data);
 
 /**
- * pcat_pm_movement_report - Handle a movement report from the PMU
+ * pcat_pm_movement_report - Handle a detected movement
  * @pm_data: Driver data
  *
+ * Called for a movement report from the PMU and for a change between two
+ * accelerometer samples that reaches the movement_accel_threshold parameter.
  * Raises movement_trigger at once, restarts its hold time, and wakes
  * poll(2) waiters on the attribute if it was low. May sleep.
  */

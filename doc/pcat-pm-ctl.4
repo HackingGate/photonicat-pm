@@ -201,16 +201,18 @@ Network status LED off time in milliseconds (read-write, 0\-65535).
 Network status LED repeat count (read-write, 0\-65535). 0 = infinite.
 .TP
 .B /sys/kernel/photonicat-pm/movement_trigger
-Movement reported by the PMU (read-only). Reads 1 from the arrival of a
-PMU movement report (command 0x95) until 5 seconds after the last one,
-and 0 otherwise. Both edges wake
+Movement of the device (read-only). Reads 1 from a detected movement
+until about 5 seconds after the last one, and 0 otherwise. A movement is a PMU
+movement report (command 0x95), or a change between the accelerometer
+samples of two consecutive status reports that reaches the
+.B movement_accel_threshold
+module parameter. Both edges wake
 .BR poll (2):
 read the file once, wait for
 .BR POLLPRI | POLLERR ,
 then seek to offset 0 and read again. Drivers up to 1.1.2 never wake
 .BR poll (2)
-on this file and recompute the value once a second. The decision to
-report is made in the PMU firmware; the driver has no threshold setting.
+on this file and recompute the value once a second.
 .SS Power Button
 The PMU announces a power button press with a PMU_REQUEST_SHUTDOWN frame.
 The
@@ -431,6 +433,17 @@ when trying a mode out. An unrecognized value is ignored with a warning and
 the device tree property (or the default) applies. The driver logs the mode
 it settled on and where it came from at probe.
 Default: unset.
+.TP
+.B movement_accel_threshold
+Change on any accelerometer axis between two consecutive status reports
+that raises
+.BR movement_trigger ,
+in the PMU's raw accelerometer units. Status reports arrive about once a
+second; a report more than three seconds after the one before it is not
+compared. 0 leaves only the PMU's own movement reports. Writable at runtime
+through
+.IR /sys/module/photonicat_pm/parameters/movement_accel_threshold .
+Default: 1000.
 .SH HWMON SENSORS
 The driver registers hardware monitoring devices accessible via
 .BR sensors (1):
