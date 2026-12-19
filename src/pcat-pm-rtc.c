@@ -337,12 +337,6 @@ static const struct rtc_class_ops pcat_pm_rtcops = {
 	.ioctl			= pcat_pm_rtc_ioctl,
 };
 
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
-#define PCAT_PM_RTC_WQ system_dfl_wq
-#else
-#define PCAT_PM_RTC_WQ system_wq
-#endif
-
 /**
  * pcat_pm_rtc_register_work - Deferred RTC registration
  * @work: Work item embedded in the driver data
@@ -391,7 +385,7 @@ void pcat_pm_rtc_register_now(struct pcat_pm_data *pm_data)
 	if (pm_data->rtc_register_stopped)
 		return;
 
-	mod_delayed_work(PCAT_PM_RTC_WQ, &pm_data->rtc_register_work, 0);
+	mod_delayed_work(PCAT_PM_WQ, &pm_data->rtc_register_work, 0);
 }
 
 void pcat_pm_rtc_remove(struct pcat_pm_data *pm_data)
@@ -426,7 +420,7 @@ int pcat_pm_rtc_probe(struct pcat_pm_data *pm_data)
 	 */
 	clear_bit(RTC_FEATURE_UPDATE_INTERRUPT, pm_data->rtc->features);
 
-	queue_delayed_work(PCAT_PM_RTC_WQ, &pm_data->rtc_register_work,
+	queue_delayed_work(PCAT_PM_WQ, &pm_data->rtc_register_work,
 		msecs_to_jiffies(PCAT_PM_RTC_REGISTER_FALLBACK_MS));
 
 	return 0;

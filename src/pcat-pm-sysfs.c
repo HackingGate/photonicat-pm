@@ -10,6 +10,69 @@
 
 #include "photonicat-pm.h"
 
+/* How long movement_trigger stays high after the PMU's last movement report */
+#define PCAT_PM_MOVEMENT_HOLD_NS	(5 * NSEC_PER_SEC)
+
+/* Both edges of movement_trigger wake poll(2) waiters. Called with
+ * pcat_pm_data.mutex held, which keeps the notification from racing the
+ * removal of the kobject in pcat_pm_sysfs_cleanup().
+ */
+static void pcat_pm_movement_notify_locked(struct pcat_pm_data *pm_data)
+{
+	sysfs_notify(&pm_data->kobject, NULL, "movement_trigger");
+}
+
+/**
+ * pcat_pm_movement_clear_work - End the movement_trigger pulse
+ * @work: Delayed work structure
+ *
+ * Runs one hold time after a movement report. A report that arrived while
+ * this was waiting for the mutex moves the deadline instead.
+ */
+static void pcat_pm_movement_clear_work(struct work_struct *work)
+{
+	struct pcat_pm_data *pm_data = container_of(to_delayed_work(work),
+		struct pcat_pm_data, movement_clear_work);
+	u64 now, deadline;
+
+	mutex_lock(&pm_data->mutex);
+	if (pm_data->movement_stopped || !pm_data->movement_activated)
+		goto out;
+
+	now = ktime_get_boottime_ns();
+	deadline = pm_data->movement_timestamp + PCAT_PM_MOVEMENT_HOLD_NS;
+	if (now < deadline) {
+		mod_delayed_work(PCAT_PM_WQ, &pm_data->movement_clear_work,
+			nsecs_to_jiffies(deadline - now) + 1);
+		goto out;
+	}
+
+	pm_data->movement_activated = false;
+	pcat_pm_movement_notify_locked(pm_data);
+out:
+	mutex_unlock(&pm_data->mutex);
+}
+
+void pcat_pm_movement_report(struct pcat_pm_data *pm_data)
+{
+	mutex_lock(&pm_data->mutex);
+	/* The serdev port outlives remove, so a report can still arrive after
+	 * pcat_pm_sysfs_cleanup() has cancelled the work.
+	 */
+	if (pm_data->movement_stopped)
+		goto out;
+
+	pm_data->movement_timestamp = ktime_get_boottime_ns();
+	mod_delayed_work(PCAT_PM_WQ, &pm_data->movement_clear_work,
+		nsecs_to_jiffies(PCAT_PM_MOVEMENT_HOLD_NS));
+	if (!pm_data->movement_activated) {
+		pm_data->movement_activated = true;
+		pcat_pm_movement_notify_locked(pm_data);
+	}
+out:
+	mutex_unlock(&pm_data->mutex);
+}
+
 static ssize_t movement_trigger_show(struct kobject *kobj,
 	struct kobj_attribute *attr, char *buf)
 {
@@ -501,6 +564,9 @@ int pcat_pm_sysfs_init(struct pcat_pm_data *pm_data)
 	struct device *dev = &pm_data->serdev->dev;
 	int ret;
 
+	INIT_DELAYED_WORK(&pm_data->movement_clear_work,
+		pcat_pm_movement_clear_work);
+
 	ret = kobject_init_and_add(&pm_data->kobject, &pcat_pm_kobj_ktype,
 		kernel_kobj, "%s", "photonicat-pm");
 	if (!ret) {
@@ -517,6 +583,11 @@ int pcat_pm_sysfs_init(struct pcat_pm_data *pm_data)
 
 void pcat_pm_sysfs_cleanup(struct pcat_pm_data *pm_data)
 {
+	mutex_lock(&pm_data->mutex);
+	pm_data->movement_stopped = true;
+	mutex_unlock(&pm_data->mutex);
+	cancel_delayed_work_sync(&pm_data->movement_clear_work);
+
 	sysfs_remove_group(&pm_data->kobject, &pcat_pm_sysfs_attr_group);
 	kobject_put(&pm_data->kobject);
 }

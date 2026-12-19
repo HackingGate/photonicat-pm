@@ -619,9 +619,7 @@ void pcat_pm_uart_cmd_exec(struct pcat_pm_data *pm_data,
 		break;
 
 	case PCAT_PM_COMMAND_DEVICE_MOVEMENT:
-		mutex_lock(&pm_data->mutex);
-		pm_data->movement_timestamp = ktime_get_boottime_ns();
-		mutex_unlock(&pm_data->mutex);
+		pcat_pm_movement_report(pm_data);
 		break;
 
 	case PCAT_PM_COMMAND_FAN_SET_ACK:
