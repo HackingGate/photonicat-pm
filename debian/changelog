@@ -1,3 +1,21 @@
+photonicat-pm (1.2.0-1) unstable; urgency=medium
+
+  * Raise movement_trigger from the accelerometer samples in the PMU's
+    status reports, not only from the PMU's own movement report, which
+    the PMU sends for few movements. A change of at least
+    movement_accel_threshold on any axis between two reports counts as
+    a movement. The new module parameter defaults to 1000 raw units, so
+    the file now rises on movements it used to miss; 0 restores the
+    previous behavior.
+  * Raise movement_trigger as soon as a movement is detected and wake
+    poll(2) on both edges. The pulse lasts about five seconds from the
+    last movement; it used to start up to a second late and last 4 to 6
+    seconds.
+  * Log the accelerometer sample of each status report under dynamic
+    debug.
+
+ -- HackingGate <i@hackinggate.com>  Sat, 19 Dec 2026 22:35:09 +0900
+
 photonicat-pm (1.1.2-1) unstable; urgency=medium
 
   * Fix hwclock -r timing out. The RTC no longer offers update
