@@ -73,7 +73,7 @@ alarm programming failing; that firmware is listed in the wiki.
 | `/sys/kernel/photonicat-pm/net_status_led_on_time` | Network status LED on time in milliseconds (read-write, 0–65535). |
 | `/sys/kernel/photonicat-pm/net_status_led_off_time` | Network status LED off time in milliseconds (read-write, 0–65535). |
 | `/sys/kernel/photonicat-pm/net_status_led_repeat` | Network status LED repeat count (read-write, 0–65535). 0 = infinite. |
-| `/sys/kernel/photonicat-pm/movement_trigger` | Accelerometer-based motion detection (read-only). Returns 1 if motion detected, 0 otherwise. |
+| `/sys/kernel/photonicat-pm/movement_trigger` | Movement reported by the PMU (read-only). Reads 1 from a PMU movement report until 5 seconds after the last one, 0 otherwise. Supports `poll(2)`; see [Movement Trigger](#movement-trigger). |
 
 `status_led` and `beeper` reads report the state from the PMU's last
 `STATUS_LED_BEEPER_V2_SET_ACK`, not the value last written. A read issued
@@ -502,6 +502,35 @@ rtcwake -m no -s 120
 # Read current RTC alarm
 cat /proc/driver/rtc
 ```
+
+### Movement Trigger
+
+The PMU sends the host a movement report (command `0x95`) when it decides the
+device has moved. `movement_trigger` turns 1 when a report arrives and back to 0
+five seconds after the last report, so continued movement gives one long pulse
+rather than several.
+
+```bash
+cat /sys/kernel/photonicat-pm/movement_trigger
+```
+
+Both edges wake `poll(2)`, so a consumer does not have to sample the file:
+
+1. Open the file and read it once.
+2. `poll()` for `POLLPRI | POLLERR`.
+3. On wake-up, `lseek()` to offset 0 and read again for the new value.
+
+Drivers up to 1.1.2 never wake `poll()` on this file, and they recompute the
+value once a second, so the rising edge can trail the report by up to a second
+and the pulse lasts between 4 and 6 seconds. A consumer that must also run on
+those versions needs a `poll()` timeout and a re-read, or plain sampling.
+
+The decision to report is made in the PMU firmware; the driver has no threshold
+or sensitivity setting and what the firmware requires before it reports is not
+documented. On firmware `RA2E1260702000`, shaking the device where it sits for a
+few seconds produces a report. Whether a shorter movement, such as a shake of
+about one second, is enough has not been established. The accelerometer values
+the PMU includes in each status report are not exported.
 
 ### Network Status LED
 

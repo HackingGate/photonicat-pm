@@ -46,6 +46,13 @@
 #include <linux/sysfs.h>
 #include <linux/workqueue.h>
 
+/* Linux 7.3 warns about work queued on system_wq */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+#define PCAT_PM_WQ system_dfl_wq
+#else
+#define PCAT_PM_WQ system_wq
+#endif
+
 /**
  * PCAT_PM_BUFFER_SIZE - Size of UART receive/transmit buffers
  */
@@ -353,8 +360,13 @@ struct pcat_pm_fw_caps {
  *	may be queued
  * @fan_ctrl_speed: Fan control setting (0-100%)
  * @fan_managed: True once the driver has explicitly set fan speed
- * @movement_timestamp: Last movement detection time (ns)
- * @movement_activated: Movement detection currently active
+ * @movement_timestamp: Boot time of the PMU's last movement report (ns)
+ * @movement_activated: A movement report arrived within the hold time; the
+ *	value of the movement_trigger attribute
+ * @movement_clear_work: Clears @movement_activated once the hold time has
+ *	passed with no further report
+ * @movement_stopped: The attribute is being torn down; no further work may
+ *	be queued and no further notification sent
  * @status_led_enabled: Status LED enabled state
  * @beeper_enabled: Beeper enabled state
  * @pmu_hw_version: PMU hardware version string
@@ -481,9 +493,11 @@ struct pcat_pm_data {
 	u8 fan_ctrl_speed;
 	bool fan_managed;
 
-	/* Movement detection */
+	/* Movement detection (protected by @mutex) */
 	u64 movement_timestamp;
 	bool movement_activated;
+	struct delayed_work movement_clear_work;
+	bool movement_stopped;
 
 	/* Status LED and beeper */
 	bool status_led_enabled;
@@ -839,6 +853,15 @@ void pcat_pm_ctl_cmd_exec(struct pcat_pm_data *pm_data,
 int pcat_pm_sysfs_init(struct pcat_pm_data *pm_data);
 
 /**
+ * pcat_pm_movement_report - Handle a movement report from the PMU
+ * @pm_data: Driver data
+ *
+ * Raises movement_trigger at once, restarts its hold time, and wakes
+ * poll(2) waiters on the attribute if it was low. May sleep.
+ */
+void pcat_pm_movement_report(struct pcat_pm_data *pm_data);
+
+/**
  * pcat_pm_power_on_mode_query - Ask the PMU for its power-on mode
  * @pm_data: Driver data
  *
@@ -858,6 +881,8 @@ void pcat_pm_power_on_mode_report(struct pcat_pm_data *pm_data, u8 state);
 /**
  * pcat_pm_sysfs_cleanup - Remove sysfs attributes and kobject
  * @pm_data: Driver data
+ *
+ * Also stops the movement_trigger work and its notifications.
  */
 void pcat_pm_sysfs_cleanup(struct pcat_pm_data *pm_data);
 

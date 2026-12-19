@@ -16,7 +16,6 @@
  * @work: kthread_work structure
  *
  * Sends heartbeat to PMU and checks for status report timeouts.
- * Also updates movement detection state.
  */
 static void pcat_pm_check_work(struct kthread_work *work)
 {
@@ -36,15 +35,6 @@ static void pcat_pm_check_work(struct kthread_work *work)
 		now >= pm_data->status_report_timeout_warn_timestamp + 15 * NSEC_PER_SEC) {
 		dev_warn(&pm_data->serdev->dev, "Status report timeout!");
 		pm_data->status_report_timeout_warn_timestamp = now;
-	}
-
-	if (now >= pm_data->movement_timestamp &&
-		now < pm_data->movement_timestamp + 5 * NSEC_PER_SEC) {
-		if (!pm_data->movement_activated)
-			pm_data->movement_activated = true;
-	} else {
-		if (pm_data->movement_activated)
-			pm_data->movement_activated = false;
 	}
 	mutex_unlock(&pm_data->mutex);
 }
