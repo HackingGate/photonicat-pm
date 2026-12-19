@@ -14,14 +14,34 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./build:/build
+    # Builds the module against Debian's own kernel headers. The running
+    # kernel is the host's, which has no headers here, so the package's
+    # postinst only registers the source; the headers package's DKMS hook
+    # builds it, and the forced install below rebuilds it so its exit code
+    # and log are this run's.
     command:
       - bash
       - -lc
       - |
         set -e
-        apt-get update && apt-get install -y --no-install-recommends dkms
+        trap 'find /var/lib/dkms -name make.log -exec cat {} +' ERR
+        arch=$$(dpkg --print-architecture)
+        apt-get update
+        apt-get install -y --no-install-recommends dkms
         dpkg -i /build/photonicat-pm-dkms_*.deb
+        apt-get install -y --no-install-recommends linux-headers-$$arch
+        kver=$$(ls /lib/modules | grep -- "-$$arch$$")
+        test "$$(echo "$$kver" | wc -l)" -eq 1
+        ver=$$(dpkg-query -W -f '$${source:Upstream-Version}' photonicat-pm-dkms)
+        dkms install --force "photonicat-pm/$$ver" -k "$$kver"
         dkms status
+        dkms status "photonicat-pm/$$ver" -k "$$kver" | grep -q ': installed'
+        log=$$(echo /var/lib/dkms/photonicat-pm/$$ver/$$kver/*/log/make.log)
+        grep -q ' CC \[M\] ' "$$log"
+        if grep 'warning:' "$$log"; then
+          echo "Compiler warnings in the module build" >&2
+          exit 1
+        fi
 
   lint:
     image: photonicat-pm-deb:trixie
