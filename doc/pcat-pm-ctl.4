@@ -202,7 +202,7 @@ Network status LED repeat count (read-write, 0\-65535). 0 = infinite.
 .TP
 .B /sys/kernel/photonicat-pm/movement_trigger
 Movement of the device (read-only). Reads 1 from a detected movement
-until 5 seconds after the last one, and 0 otherwise. A movement is a PMU
+until about 5 seconds after the last one, and 0 otherwise. A movement is a PMU
 movement report (command 0x95), or a change between the accelerometer
 samples of two consecutive status reports that reaches the
 .B movement_accel_threshold
@@ -439,7 +439,8 @@ Change on any accelerometer axis between two consecutive status reports
 that raises
 .BR movement_trigger ,
 in the PMU's raw accelerometer units. Status reports arrive about once a
-second. 0 leaves only the PMU's own movement reports. Writable at runtime
+second; a report more than three seconds after the one before it is not
+compared. 0 leaves only the PMU's own movement reports. Writable at runtime
 through
 .IR /sys/module/photonicat_pm/parameters/movement_accel_threshold .
 Default: 1000.

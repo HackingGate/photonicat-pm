@@ -73,7 +73,7 @@ alarm programming failing; that firmware is listed in the wiki.
 | `/sys/kernel/photonicat-pm/net_status_led_on_time` | Network status LED on time in milliseconds (read-write, 0–65535). |
 | `/sys/kernel/photonicat-pm/net_status_led_off_time` | Network status LED off time in milliseconds (read-write, 0–65535). |
 | `/sys/kernel/photonicat-pm/net_status_led_repeat` | Network status LED repeat count (read-write, 0–65535). 0 = infinite. |
-| `/sys/kernel/photonicat-pm/movement_trigger` | Movement of the device (read-only). Reads 1 from a detected movement until 5 seconds after the last one, 0 otherwise. Supports `poll(2)`; see [Movement Trigger](#movement-trigger). |
+| `/sys/kernel/photonicat-pm/movement_trigger` | Movement of the device (read-only). Reads 1 from a detected movement until about 5 seconds after the last one, 0 otherwise. Supports `poll(2)`; see [Movement Trigger](#movement-trigger). |
 
 `status_led` and `beeper` reads report the state from the PMU's last
 `STATUS_LED_BEEPER_V2_SET_ACK`, not the value last written. A read issued
@@ -505,9 +505,10 @@ cat /proc/driver/rtc
 
 ### Movement Trigger
 
-`movement_trigger` turns 1 when the driver detects a movement and back to 0 five
-seconds after the last one, so continued movement gives one long pulse rather
-than several.
+`movement_trigger` turns 1 when the driver detects a movement and back to 0
+about five seconds after the last one, so continued movement gives one long
+pulse rather than several. The clear runs from a kernel timer and can be a
+fraction of a second late; one pulse on a Photonicat 2 measured 5.16 s.
 
 ```bash
 cat /sys/kernel/photonicat-pm/movement_trigger
@@ -536,7 +537,9 @@ echo 2000 > /sys/module/photonicat_pm/parameters/movement_accel_threshold
 ```
 
 With one sample a second, a jolt that starts and ends between two samples can
-go unseen.
+go unseen. A sample is compared only with one from the last three seconds, so
+the first status report after a gap in the reports or a resume from suspend
+raises nothing, however far the device moved meanwhile.
 
 Both edges wake `poll(2)`, so a consumer does not have to sample the file:
 
