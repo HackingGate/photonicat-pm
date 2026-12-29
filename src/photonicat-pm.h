@@ -732,7 +732,7 @@ int pcat_pm_rtc_probe(struct pcat_pm_data *pm_data);
  * called, or until the fallback delay set up by pcat_pm_rtc_probe() expires.
  *
  * Must be called with pcat_pm_data.mutex held, which is also what keeps the
- * UART receive path from queueing work behind pcat_pm_rtc_remove(). The
+ * UART receive path from queuing work behind pcat_pm_rtc_remove(). The
  * registration itself runs from a workqueue.
  */
 void pcat_pm_rtc_register_now(struct pcat_pm_data *pm_data);
@@ -741,7 +741,7 @@ void pcat_pm_rtc_register_now(struct pcat_pm_data *pm_data);
  * pcat_pm_rtc_remove - Stop pending RTC registration
  * @pm_data: Driver data
  *
- * Blocks further queueing before waiting for any queued registration to
+ * Blocks further queuing before waiting for any queued registration to
  * finish, so a status report arriving during teardown cannot register the
  * device behind the driver's back.
  */
